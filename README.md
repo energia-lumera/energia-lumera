@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  Energía solar, ingeniería eléctrica, inteligencia artificial y formación profesional.
+  Inteligencia artificial, energía solar, almacenamiento y formación profesional.
 </p>
 
 <p align="center">
@@ -17,13 +17,17 @@
 
 ## Qué hacemos
 
-Aplicamos la inteligencia artificial a la ingeniería y la energía. Desarrollamos Skills, agentes y
-herramientas para el día a día del sector, y explicamos cómo funcionan con ejemplos concretos.
+Ponemos la inteligencia artificial a trabajar en la energía solar y el almacenamiento, y
+enseñamos a usarla. Con ejemplos concretos y datos que se pueden comprobar.
 
-- **Energía solar.** [Una línea sobre el servicio, en palabras de LUMERA].
-- **Ingeniería eléctrica.** [Una línea sobre el servicio, en palabras de LUMERA].
-- **Inteligencia artificial.** Skills y agentes pensados para ingenieros, instaladores y técnicos.
-- **Formación profesional.** [Una línea sobre la formación, en palabras de LUMERA].
+- **Inteligencia artificial.** Skills, agentes y herramientas para el día a día del sector:
+  prediseñar una instalación, revisar cálculos o preparar un informe en menos pasos.
+- **Energía solar.** Instalaciones fotovoltaicas explicadas sin rodeos: qué potencia (kW)
+  instalar, cuánta energía (kWh) producirá y qué parte se aprovechará.
+- **Almacenamiento.** Baterías dimensionadas a partir del consumo real: cuánta energía (kWh)
+  guardar, qué potencia (kW) entregar y cuándo tiene sentido económico.
+- **Formación profesional.** Para instaladores, técnicos e ingenieros: conceptos claros, casos
+  reales y herramientas que se usan al día siguiente.
 
 Cuando damos una cifra, decimos si es una **estimación**, una **simulación** o una
 **prueba medida**.
