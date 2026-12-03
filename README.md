@@ -34,7 +34,7 @@ Cuando damos una cifra, decimos si es una **estimación**, una **simulación** o
 
 ## Skills
 
-[Próximamente: enlace a las primeras Skills públicas de LUMERA].
+- [prediseno-fv](https://github.com/energia-lumera/skills): del croquis de una cubierta al prediseño fotovoltaico con Claude, con planos, sombras y una ficha. Gratis, con licencia MIT.
 
 ## Dónde encontrarnos
 
