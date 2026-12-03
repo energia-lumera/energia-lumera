@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500" viewBox="0 0 500 500">
+  <title>LUMERA · avatar de GitHub</title>
+  <!--
+    Símbolo A dorado sobre carbón (el dorado solo va sobre carbón).
+    Trazado del maestro lumera-simbolo-dorado.svg (lienzo 256 × 256), sin modificar: solo se
+    escala y se coloca entero. La A mide 220 px de ancho (44 % del lienzo) para que, recortada
+    en círculo por GitHub, conserve alrededor un margen de media altura de letra.
+    Subida 6 px sobre el centro geométrico por compensación óptica (la masa de la A está abajo).
+  -->
+  <rect width="500" height="500" fill="#0B0B0C"/>
+  <g transform="translate(93.556 87.556) scale(1.22222)">
+    <path fill="#B58A4A" d="M38 208 L128 48 L218 208 H181 L128 111 L75 208 Z"/>
+  </g>
+</svg>

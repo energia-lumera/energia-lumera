@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Banner del perfil de GitHub · LUMERA</title>
+    <!--
+      Banner del README del perfil (1600 × 600).
+
+      Es la franja inferior de la portada de energialumera.com en una ventana de 1600 × 1000:
+      misma semilla, misma geometría del horizonte y mismos colores que la escena 3D de la web,
+      dibujada en 2D con un lienzo.
+      Encima va el logo maestro `principal` dorado, copiado sin modificar.
+
+      Parámetros: ?t=<segundos> elige el giro del planeta (qué «continentes» se ven).
+      Se exporta con render.mjs (Edge sin interfaz).
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0b0b0c;
+      }
+      .lienzo {
+        position: relative;
+        width: 1600px;
+        height: 600px;
+        overflow: hidden;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+      /* Ancho visible de las letras: 880 px (852/1012 del lienzo del SVG). */
+      .logo {
+        position: absolute;
+        left: 50%;
+        top: 67px;
+        width: 1045px;
+        transform: translateX(-50%);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="lienzo">
+      <canvas id="escena" width="1600" height="600"></canvas>
+      <img class="logo" src="lumera-principal-dorado.svg" alt="LUMERA" />
+    </div>
+
+    <script>
+      'use strict';
+
+      // ── Lienzo y encuadre ──────────────────────────────────────────────────────────────
+      const W = 1600;
+      const H = 600;
+      /** Alto de la ventana virtual: el banner es su franja inferior. */
+      const VIEW_H = 1000;
+      /**
+       * Factor de tamaño de puntos y líneas. GitHub muestra el banner a ~880 px de ancho
+       * (55 %): sin este factor las luces quedarían por debajo de 1 px.
+       */
+      const K = 2;
+
+      // Zona del logo con su área de protección (el lienzo del SVG ya la incluye).
+      const LOGO = { x: (W - 1045) / 2, y: 67, w: 1045, h: (202 * 1045) / 1012 };
+
+      const params = new URLSearchParams(location.search);
+      const T = Number(params.get('t') ?? 65);
+
+      // ── Colores (tokens.json, como palette.ts) ─────────────────────────────────────────
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+      const C = {
+        carbon: hex('#0B0B0C'),
+        body: hex('#14120F'),
+        dorado: hex('#B58A4A'),
+        dawn: hex('#D99138'),
+        rim: hex('#F8CB85'),
+        core: hex('#FDE3AF'),
+        marfil: hex('#F4F0E8'),
+      };
+      const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+      const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const fract = (x) => x - Math.floor(x);
+
+      // ── Geometría (layout.ts + applyLayout de createHorizonScene.ts) ────────────────────
+      const DEG = Math.PI / 180;
+      const SCALE = Math.max(W / 1440, Math.max(VIEW_H * 0.42, 224) / 480);
+      const CREST = 180 * SCALE;
+      const R = 2000 * SCALE;
+      const FOV = 30 * DEG;
+      const FOCAL = VIEW_H / 2 / Math.tan(FOV / 2);
+      const ALPHA = Math.atan(R / FOCAL);
+      const DIST = 1 / Math.sin(ALPHA);
+      const BELOW = R - CREST;
+      const LIMB = Math.sqrt(DIST * DIST - 1);
+      const HORIZON_TAN = R / FOCAL;
+      const TILT = ALPHA - Math.PI / 2;
+      const SPIN = -T * ((2 * Math.PI) / 220);
+      /** Centro de la circunferencia del horizonte, en px del banner (y hacia abajo). */
+      const CENTER = { x: W / 2, y: H - CREST + R };
+      const CREST_Y = H - CREST;
+
+      /** Del espacio del planeta (grupo `spin`) al de la cámara. */
+      function toView([x, y, z]) {
+        const cs = Math.cos(SPIN);
+        const ss = Math.sin(SPIN);
+        const x1 = x * cs + z * ss;
+        const z1 = -x * ss + z * cs;
+        const ct = Math.cos(TILT);
+        const st = Math.sin(TILT);
+        const y2 = y * ct - z1 * st;
+        const z2 = y * st + z1 * ct;
+        return [x1, y2, z2 - DIST];
+      }
+
+      function project(v) {
+        const k = FOCAL / -v[2];
+        return [W / 2 + v[0] * k, H - (v[1] * k - BELOW)];
+      }
+
+      const length3 = (v) => Math.hypot(v[0], v[1], v[2]);
+      const nearness = (v) => LIMB / Math.max(length3(v), 1e-4);
+
+      /** ¿Tapa la esfera (radio 1) el punto? Rayo desde la cámara, en espacio de cámara. */
+      function hidden(v) {
+        // Cámara en el origen; centro del planeta en (0, 0, -DIST).
+        const len = length3(v);
+        const dir = v.map((c) => c / len);
+        const b = -DIST * dir[2];
+        const disc = b * b - (DIST * DIST - 1);
+        if (disc <= 0) return false;
+        const tNear = b - Math.sqrt(disc);
+        return tNear > 1e-4 && tNear < len - 1e-3;
+      }
+
+      /** Cara hacia la cámara de un punto de la superficie (1 de frente, 0 en el limbo). */
+      function facing(p, v) {
+        const n = toView(p).map((c, i) => c - [0, 0, -DIST][i]);
+        const nl = length3(n);
+        const vl = length3(v);
+        return -(n[0] * v[0] + n[1] * v[1] + n[2] * v[2]) / (nl * vl);
+      }
+
+      /** Desvanecido de la red (networkFade): cerca de la cámara o alto en el cielo. */
+      function networkFade(v) {
+        const tanTheta = Math.hypot(v[0], v[1]) / Math.max(-v[2], 1e-4);
+        const above = (tanTheta - HORIZON_TAN) * FOCAL;
+        // Más bajo que en la web (40-110): en una imagen fija, los arcos que suben al cielo
+        // parecen rayas sueltas, y el logo está más cerca del horizonte.
+        const sky = 1 - smoothstep(8 * SCALE, 36 * SCALE, above);
+        return sky * (1 - smoothstep(1.1, 1.4, nearness(v)));
+      }
+
+      // ── Azar con semilla (random.ts) ───────────────────────────────────────────────────
+      function createRandom(seed) {
+        let state = seed >>> 0;
+        return () => {
+          state = (state + 0x6d2b79f5) >>> 0;
+          let t = state;
+          t = Math.imul(t ^ (t >>> 15), t | 1);
+          t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      function hash3(x, y, z) {
+        let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(z, 1440662683);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        h ^= h >>> 16;
+        return (h >>> 0) / 4294967296;
+      }
+      const smooth = (t) => t * t * (3 - 2 * t);
+      const mix = (a, b, t) => a + (b - a) * t;
+      function valueNoise3(x, y, z) {
+        const xi = Math.floor(x);
+        const yi = Math.floor(y);
+        const zi = Math.floor(z);
+        const u = smooth(x - xi);
+        const v = smooth(y - yi);
+        const w = smooth(z - zi);
+        const x00 = mix(hash3(xi, yi, zi), hash3(xi + 1, yi, zi), u);
+        const x10 = mix(hash3(xi, yi + 1, zi), hash3(xi + 1, yi + 1, zi), u);
+        const x01 = mix(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), u);
+        const x11 = mix(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), u);
+        return mix(mix(x00, x10, v), mix(x01, x11, v), w);
+      }
+      function fbm3(x, y, z, octaves = 4) {
+        let sum = 0;
+        let amplitude = 0.5;
+        let frequency = 1;
+        let norm = 0;
+        for (let i = 0; i < octaves; i++) {
+          sum += amplitude * valueNoise3(x * frequency, y * frequency, z * frequency);
+          norm += amplitude;
+          amplitude *= 0.5;
+          frequency *= 2;
+        }
+        return sum / norm;
+      }
+
+      // ── Datos del planeta (createCities / createArcs / createStars, calidad alta) ───────
+      const SEED = 20261105;
+      const SURFACE = 1.004;
+      const BAND = { south: -24 * DEG, north: 5 * DEG };
+      const random = createRandom(SEED);
+      const pick = (items) => items[Math.floor(random() * items.length)];
+
+      const cities = [];
+      {
+        const count = 12000;
+        const minY = Math.sin(BAND.south);
+        const maxY = Math.sin(BAND.north);
+        for (let attempt = 0; cities.length < count && attempt < count * 12; attempt++) {
+          const y = minY + (maxY - minY) * random();
+          const longitude = random() * Math.PI * 2;
+          const ring = Math.sqrt(1 - y * y);
+          const x = ring * Math.cos(longitude);
+          const z = ring * Math.sin(longitude);
+          const land = fbm3(x * 2.4 + 11.3, y * 2.4 - 4.1, z * 2.4 + 7.7);
+          if (random() > 0.08 + 0.92 * smoothstep(0.46, 0.6, land)) continue;
+          const hub = random() < 0.025;
+          const tone = hub ? 1 : clamp((land - 0.5) * 3 + random() * 0.55, 0, 0.9);
+          const size = hub ? 6 + random() * 3 : 2 + random() * 1.8;
+          const phase = random();
+          random(); // retraso de aparición (en la web, la entrada)
+          cities.push({ p: [x, y, z], tone, size, phase });
+        }
+      }
+
+      const angle = (a, b) => {
+        const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        return Math.acos(clamp(dot / (length3(a) * length3(b)), -1, 1));
+      };
+
+      const arcs = [];
+      {
+        const count = 110;
+        for (let attempt = 0; arcs.length < count && attempt < count * 40; attempt++) {
+          const start = [pick(cities), pick(cities), pick(cities)].reduce((best, city) =>
+            city.tone > best.tone ? city : best,
+          );
+          const end = pick(cities);
+          const omega = angle(start.p, end.p);
+          if (omega < 0.08 || omega > 0.45) continue;
+          arcs.push({
+            a: start.p,
+            b: end.p,
+            omega,
+            lift: 0.01 + omega * 0.14,
+            offset: random(),
+            speed: 0.1 + random() * 0.12,
+            strength: 0.55 + random() * 0.45,
+          });
+        }
+      }
+
+      const stars = [];
+      for (let i = 0; i < 150; i++) {
+        stars.push({
+          x: random() * 2 - 1,
+          y: random() * 1.7 - 0.7,
+          size: 0.9 + random() * 0.9,
+          phase: random(),
+        });
+      }
+
+      /** Altura de los arcos respecto a la web (véase la sección 3). */
+      const ARC_LIFT = 0.55;
+
+      function arcPoint(arc, t) {
+        const s = Math.sin(arc.omega);
+        const wa = Math.sin((1 - t) * arc.omega) / s;
+        const wb = Math.sin(t * arc.omega) / s;
+        const h = SURFACE + arc.lift * ARC_LIFT * Math.sin(Math.PI * t);
+        return [0, 1, 2].map((i) => (arc.a[i] * wa + arc.b[i] * wb) * h);
+      }
+
+      // ── 1. Fondo: cielo, amanecer, cuerpo y filo (backgroundFragment) ──────────────────
+      const canvas = document.getElementById('escena');
+      const ctx = canvas.getContext('2d');
+      {
+        const image = ctx.createImageData(W, H);
+        const data = image.data;
+        const lineHalf = 0.625 * K;
+        for (let py = 0; py < H; py++) {
+          for (let px = 0; px < W; px++) {
+            const x = px + 0.5;
+            const y = py + 0.5;
+            const dist = Math.hypot(x - CENTER.x, y - CENTER.y) - R;
+            const v = dist / SCALE;
+            const u = (x - CENTER.x) / SCALE;
+
+            const r = Math.hypot((x - W / 2) / (560 * SCALE), (y - CREST_Y) / (212.8 * SCALE));
+            const dawn =
+              r < 0.45 ? mix(0.24, 0.07, r / 0.45) : mix(0.07, 0, clamp((r - 0.45) / 0.55, 0, 1));
+            const sky = mix3(C.carbon, C.dawn, dawn);
+            const body = mix3(C.body, C.carbon, clamp(-v / 90, 0, 1));
+            let color = mix3(body, sky, clamp(dist + 0.5, 0, 1));
+
+            const side = clamp(Math.abs(u) / 720, 0, 1);
+            const edge = side < 0.44 ? mix(0.85, 0.3, side / 0.44) : mix(0.3, 0, (side - 0.44) / 0.56);
+            const edgeColor = mix3(C.rim, C.dorado, clamp(side / 0.44, 0, 1));
+            const line = clamp(lineHalf + 0.5 - Math.abs(dist), 0, 1);
+            color = mix3(color, edgeColor, line * edge);
+
+            const halo = v > 0 ? 0.16 * Math.exp(-v / 22) : 0.1 * Math.exp(v / 12);
+            color = color.map((c, i) => c + C.dawn[i] * halo * edge);
+
+            // Núcleo del amanecer con los extremos suavizados (en la web, una elipse desenfocada).
+            const coreAmount = 0.25 * Math.exp(-((u / 96) ** 2)) * Math.exp((-v * v) / 54);
+            color = mix3(color, C.core, coreAmount);
+
+            const o = (py * W + px) * 4;
+            data[o] = clamp(Math.round(color[0] * 255), 0, 255);
+            data[o + 1] = clamp(Math.round(color[1] * 255), 0, 255);
+            data[o + 2] = clamp(Math.round(color[2] * 255), 0, 255);
+            data[o + 3] = 255;
+          }
+        }
+        ctx.putImageData(image, 0, 0);
+      }
+
+      ctx.globalCompositeOperation = 'lighter';
+      const rgba = (c, a) =>
+        `rgba(${Math.round(c[0] * 255)}, ${Math.round(c[1] * 255)}, ${Math.round(c[2] * 255)}, ${a})`;
+
+      // ── 2. Retícula del planeta (planetFragment): 4° de latitud, 8° de longitud ─────────
+      ctx.lineWidth = 1;
+      function gridLine(points) {
+        for (let i = 0; i < points.length - 1; i++) {
+          const p = points[i];
+          const q = points[i + 1];
+          const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+          const vm = toView(mid);
+          const f = facing(mid, vm);
+          const fade = smoothstep(0.02, 0.2, f);
+          if (fade <= 0) continue;
+          const a = project(toView(p));
+          const b = project(toView(q));
+          ctx.strokeStyle = rgba(C.dorado, 0.09 * fade);
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+          ctx.stroke();
+        }
+      }
+      const sphere = (lat, lon) => [
+        Math.cos(lat) * Math.cos(lon),
+        Math.sin(lat),
+        Math.cos(lat) * Math.sin(lon),
+      ];
+      for (let lat = -88; lat <= 88; lat += 4) {
+        const pts = [];
+        for (let lon = 0; lon <= 360; lon += 1) pts.push(sphere(lat * DEG, lon * DEG));
+        gridLine(pts);
+      }
+      for (let lon = 0; lon < 360; lon += 8) {
+        const pts = [];
+        for (let lat = -90; lat <= 90; lat += 1) pts.push(sphere(lat * DEG, lon * DEG));
+        gridLine(pts);
+      }
+
+      // ── Sprites de luz (glowPointFragment) ─────────────────────────────────────────────
+      const SPRITE = 64;
+      const spriteCache = new Map();
+      function sprite(color) {
+        const key = color.map((c) => Math.round(c * 255)).join(',');
+        let s = spriteCache.get(key);
+        if (s) return s;
+        s = document.createElement('canvas');
+        s.width = SPRITE;
+        s.height = SPRITE;
+        const sc = s.getContext('2d');
+        const img = sc.createImageData(SPRITE, SPRITE);
+        for (let j = 0; j < SPRITE; j++) {
+          for (let i = 0; i < SPRITE; i++) {
+            const dx = ((i + 0.5) / SPRITE - 0.5) * 2;
+            const dy = ((j + 0.5) / SPRITE - 0.5) * 2;
+            const d = Math.hypot(dx, dy);
+            const g =
+              (Math.exp(-d * d * 9) + 0.35 * Math.exp(-d * d * 2.5)) * (1 - smoothstep(0.8, 1, d));
+            const o = (j * SPRITE + i) * 4;
+            img.data[o] = color[0] * 255;
+            img.data[o + 1] = color[1] * 255;
+            img.data[o + 2] = color[2] * 255;
+            img.data[o + 3] = clamp(g, 0, 1) * 255;
+          }
+        }
+        sc.putImageData(img, 0, 0);
+        spriteCache.set(key, s);
+        return s;
+      }
+      const quantize = (c) => c.map((v) => Math.round(v * 32) / 32);
+      function glowPoint(x, y, size, color, alpha) {
+        if (alpha < 0.004 || size <= 0) return;
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.drawImage(sprite(quantize(color)), x - size / 2, y - size / 2, size, size);
+        ctx.globalAlpha = 1;
+      }
+
+      // ── 3. Arcos de la red con sus pulsos (arcsFragment / headsVertex) ─────────────────
+      // En una imagen fija, sin el pulso en movimiento, los arcos largos y altos parecen rayas:
+      // se dibujan solo los cortos, más pegados a la superficie y algo más tenues que en la web.
+      const MAX_OMEGA = 0.3;
+      const SEGMENTS = 48;
+      ctx.lineWidth = 1;
+      ctx.lineCap = 'round';
+      const pulseHead = (arc) => fract(T * arc.speed + arc.offset) * 1.8 - 0.2;
+      for (const arc of arcs) {
+        if (arc.omega > MAX_OMEGA) continue;
+        const head = pulseHead(arc);
+        for (let s = 0; s < SEGMENTS; s++) {
+          const t0 = s / SEGMENTS;
+          const t1 = (s + 1) / SEGMENTS;
+          const tm = (t0 + t1) / 2;
+          const v0 = toView(arcPoint(arc, t0));
+          const v1 = toView(arcPoint(arc, t1));
+          const vm = toView(arcPoint(arc, tm));
+          if (hidden(vm)) continue;
+          const behind = head - tm;
+          const trail = behind >= 0 ? Math.exp(-behind * 9) : 0;
+          const ends = smoothstep(0, 0.06, tm) * smoothstep(1, 0.94, tm);
+          const alpha = (0.16 + 0.84 * trail) * ends * arc.strength * networkFade(vm);
+          if (alpha < 0.004) continue;
+          const a = project(v0);
+          const b = project(v1);
+          ctx.strokeStyle = rgba(mix3(C.dorado, C.rim, trail), alpha);
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+          ctx.stroke();
+        }
+        if (head >= 0 && head <= 1) {
+          const v = toView(arcPoint(arc, head));
+          if (!hidden(v)) {
+            const ends = smoothstep(0, 0.06, head) * smoothstep(1, 0.94, head);
+            const [x, y] = project(v);
+            const size = 8 * clamp(nearness(v), 1, 1.6) * K;
+            glowPoint(x, y, size, C.core, ends * arc.strength * networkFade(v));
+          }
+        }
+      }
+
+      // ── 4. Luces de la superficie (citiesVertex) ───────────────────────────────────────
+      for (const city of cities) {
+        const p = city.p.map((c) => c * SURFACE);
+        const v = toView(p);
+        const visible = smoothstep(0, 0.05, facing(city.p, v));
+        if (visible <= 0) continue;
+        const twinkle = 0.75 + 0.25 * Math.sin(T * (0.5 + city.phase * 1.5) + city.phase * 40);
+        const alpha = visible * twinkle * mix(0.55, 1, city.tone);
+        const color = city.tone > 0.95 ? C.core : mix3(C.dorado, C.rim, city.tone);
+        const size = city.size * clamp(nearness(v), 1, 1.8) * K;
+        const [x, y] = project(v);
+        if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
+        glowPoint(x, y, size, color, alpha);
+      }
+
+      // ── 5. Estrellas: solo en el cielo y fuera del área de protección del logo ─────────
+      for (const star of stars) {
+        const x = ((star.x + 1) / 2) * W;
+        const y = ((1 - star.y) / 2) * VIEW_H - (VIEW_H - H);
+        if (y < 0 || y > H) continue;
+        if (Math.hypot(x - CENTER.x, y - CENTER.y) - R < 4) continue;
+        if (x > LOGO.x && x < LOGO.x + LOGO.w && y > LOGO.y && y < LOGO.y + LOGO.h) continue;
+        const alpha = 0.22 + 0.16 * Math.sin(T * (0.25 + star.phase * 0.6) + star.phase * 30);
+        glowPoint(x, y, star.size * K * 1.4, C.marfil, alpha);
+      }
+
+      ctx.globalCompositeOperation = 'source-over';
+      document.body.dataset.listo = 'si';
+    </script>
+  </body>
+</html>

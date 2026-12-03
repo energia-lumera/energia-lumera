@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Variantes del banner · giro del planeta</title>
+    <!-- Hoja de comparación: el mismo banner con distintos giros (?t=), a la mitad de tamaño. -->
+    <style>
+      body {
+        margin: 0;
+        padding: 10px;
+        background: #222;
+        color: #f4f0e8;
+        font: 14px/1 sans-serif;
+        display: grid;
+        grid-template-columns: repeat(2, 800px);
+        gap: 10px 20px;
+      }
+      figure {
+        margin: 0;
+      }
+      .marco {
+        width: 800px;
+        height: 300px;
+        overflow: hidden;
+      }
+      iframe {
+        width: 1600px;
+        height: 600px;
+        border: 0;
+        transform: scale(0.5);
+        transform-origin: 0 0;
+      }
+      figcaption {
+        padding: 4px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      for (const t of [20, 30, 50, 55, 65, 70, 200, 210]) {
+        document.write(
+          `<figure><div class="marco"><iframe src="banner.html?t=${t}"></iframe></div><figcaption>t = ${t}</figcaption></figure>`,
+        );
+      }
+    </script>
+  </body>
+</html>
